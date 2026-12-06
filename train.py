@@ -59,9 +59,12 @@ def main() -> None:
     train_s = time.time() - t0
 
     # choose threshold on VALIDATION, report on TEST (never tune on test)
-    cost_fn = float(df.loc[df.Class == 1, "Amount"].mean() or 100.0)
+    # mean fraud amount from TRAINING rows only (Amount = last column, unscaled X_tr)
+    train_fraud_amounts = X_tr[y_tr == 1, -1]
+    cost_fn = float(train_fraud_amounts.mean()) if len(train_fraud_amounts) else 100.0
     val_scores = model.predict_proba(X_val_s)[:, 1]
-    threshold, _ = best_cost_threshold(y_val, val_scores, cost_fn=cost_fn, cost_fp=args.cost_fp)
+    grid = np.concatenate([np.arange(0.001, 0.01, 0.001), np.arange(0.01, 1.0, 0.01)])
+    threshold, _ = best_cost_threshold(y_val, val_scores, cost_fn=cost_fn, cost_fp=args.cost_fp, thresholds=grid)
     te_scores = model.predict_proba(X_te_s)[:, 1]
     results = {"at_0.5": metrics_at(y_te, te_scores, 0.5), "at_cost_threshold": metrics_at(y_te, te_scores, threshold)}
 
@@ -81,9 +84,12 @@ def main() -> None:
         import mlflow
 
         with mlflow.start_run(run_name=f"{model_name}-{args.resample}"):
-            mlflow.log_params({"model": model_name, "resample": args.resample, "cost_fp": args.cost_fp})
-            for k, v in results["at_cost_threshold"].items():
-                mlflow.log_metric(k, v)
+            mlflow.log_params({"model": model_name, "resample": args.resample,
+                               "cost_fp": args.cost_fp, "cost_fn": round(cost_fn, 2)})
+            mlflow.log_metric("threshold", threshold)
+            for prefix, res in [("t05", results["at_0.5"]), ("tcost", results["at_cost_threshold"])]:
+                for k, v in res.items():
+                    mlflow.log_metric(f"{prefix}_{k}", v)
             mlflow.log_artifact(str(out / "meta.json"))
     except ImportError:
         print("(mlflow not installed - skipped experiment logging)")

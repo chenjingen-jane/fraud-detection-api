@@ -49,20 +49,16 @@ def metrics_at(y_true, scores, threshold: float) -> dict:
     }
 
 
-def best_cost_threshold(y_true, scores, cost_fn: float = 100.0, cost_fp: float = 5.0) -> tuple[float, float]:
-    """Pick the threshold that minimises expected cost.
-
-    cost_fn = average loss from a missed fraud (e.g. mean fraud amount)
-    cost_fp = cost of a false alarm (analyst review time + customer friction)
-    Interviewers love this: 0.5 is almost never the right threshold for fraud.
-    """
+def best_cost_threshold(y_true, scores, cost_fn, cost_fp, thresholds=None):
+    if thresholds is None:
+        thresholds = np.arange(0.01, 1.0, 0.01)
     y_true = np.asarray(y_true)
     best_t, best_cost = 0.5, float("inf")
-    for t in np.linspace(0.01, 0.99, 99):
+    for t in thresholds:
         pred = scores >= t
-        fn = np.sum((~pred) & (y_true == 1))
-        fp = np.sum(pred & (y_true == 0))
+        fn = int(((~pred) & (y_true == 1)).sum())
+        fp = int((pred & (y_true == 0)).sum())
         cost = fn * cost_fn + fp * cost_fp
         if cost < best_cost:
-            best_t, best_cost = float(t), float(cost)
-    return best_t, best_cost
+            best_t, best_cost = float(t), cost
+    return round(best_t, 3), best_cost
